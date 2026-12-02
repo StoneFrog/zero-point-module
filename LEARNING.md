@@ -468,11 +468,20 @@ and dbt are the only lineage producers. Revisit this only when a second
 producer enters the system or an external, tool-neutral catalog becomes a real
 consumer requirement.
 
-### Why a serving layer for Home Assistant (Phase 5)?
-The lake is great for analytics but slow-cold and coupled to schema choices.
-A small Postgres "serving table" published from gold gives Home Assistant a
-fast, stable interface and decouples the consumer from the lake's internals.
-Standard "data product" pattern.
+### Why a versioned serving API for Home Assistant (Phase 5)?
+Home Assistant needs a stable interface, but the first consumer is low-volume
+and the gold cheapest-window model is already shaped for its use case. A
+standalone TypeScript/Express service therefore reads gold directly and maps
+it to a versioned DTO; Home Assistant is
+coupled neither to dbt model names nor to Iceberg table schema. This keeps one
+authoritative copy of the data while leaving an explicit boundary where
+consumer-specific semantics can evolve.
+
+Add a Postgres materialized read model only if measurements show that direct
+lake reads cannot meet the API's availability or latency requirement, or if
+customer-specific state makes the API's query model materially different from
+gold. Until then, a serving-table copy would add synchronization and rebuild
+complexity without a demonstrated benefit.
 
 ## What's deliberately not in Phase 1
 
@@ -482,7 +491,9 @@ Standard "data product" pattern.
   it's not a 1:1 swap.
 - **OpenLineage / DataHub** — explicitly deferred. Dagster's asset graph and
   dbt docs remain the single lineage view; see the Phase 4 decision above.
-- **FastAPI + serving Postgres** — Phase 5. The Home Assistant interface.
+- ~~**Serving API**~~ — done in Phase 5. A versioned TypeScript/Express Home
+  Assistant contract reads the smart-home gold model directly; a serving Postgres
+  projection remains conditional on measured need.
 - **Compaction job** — Phase 2. Rewrite small daily files into bigger ones
   periodically.
 - **More datasets** — energy mix, generation by source, cross-border flows.
@@ -585,5 +596,5 @@ If you're tracing the data path:
 | 2 | Operational hardening | AssetCheck data-quality gates, small-file monitoring (compaction itself deferred — see notes above), run-failure alerting |
 | 3 (this) | dbt | Gold layer replaced with dbt models (tests + docs); dbt orchestrated via `@dbt_assets`, dbt tests surface as Dagster checks |
 | 4 (deferred) | External lineage catalog | Not implemented by decision: Dagster asset graph + dbt docs are sufficient until a second producer or external catalog consumer exists |
-| 5 | Smart-home interface | Postgres serving layer, FastAPI, auth, Home Assistant integration |
+| 5 | Smart-home interface | Versioned TypeScript/Express contract over gold, bearer auth, Home Assistant integration |
 | 6 | Forecasting | Price forecast model; load-shifting recommendations |

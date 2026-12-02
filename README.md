@@ -11,8 +11,9 @@ hours.
 **Phase 1:** ingest → bronze → silver → gold → dashboards.
 **Phase 2:** operational hardening — data-quality AssetChecks on
 bronze/silver/gold, weekly small-file monitoring, run-failure alerting.
-**Phase 3 (this repo):** gold layer replaced with dbt models (tests + docs),
-orchestrated from Dagster via `@dbt_assets`.
+**Phase 5 (this repo):** a versioned TypeScript/Express contract exposes gold's
+cheapest-window result to Home Assistant without a serving-database copy.
+Phase 3's dbt gold models remain orchestrated from Dagster via `@dbt_assets`.
 See [LEARNING.md](LEARNING.md) for the conceptual walkthrough and the phasing
 roadmap.
 
@@ -66,6 +67,7 @@ DuckDB (embedded query engine) ── Superset (BI)
 cp .env.example .env
 # Edit .env if you have an ENTSO-E token; otherwise leave ENTSOE_USE_FIXTURE=true.
 # Replace SUPERSET_SECRET_KEY with `openssl rand -base64 42`.
+# Set HOME_ASSISTANT_API_TOKEN with `openssl rand -hex 32`.
 
 docker compose up -d --build
 ```
@@ -85,6 +87,7 @@ When everything is healthy:
 | MinIO console | <http://localhost:9001> | `minioadmin` / `minioadmin` |
 | Iceberg REST | <http://localhost:8181/v1/config> | — |
 | Superset | <http://localhost:8088> | `admin` / `admin` |
+| Home Assistant API | <http://localhost:8000> | bearer token (`HOME_ASSISTANT_API_TOKEN`) |
 
 ## First run: materialise the pipeline
 
@@ -188,6 +191,44 @@ uv sync
 uv run pytest
 ```
 
+## Home Assistant API
+
+The standalone TypeScript/Express Phase 5 API exposes gold's cheapest-window
+result as a versioned contract;
+it reads Iceberg directly and does not maintain a second serving database.
+After materialising the delivery date, request one window with:
+
+```bash
+curl \
+  -H "Authorization: Bearer $HOME_ASSISTANT_API_TOKEN" \
+  "http://localhost:8000/v1/energy-windows/PL/2026-05-04?duration_hours=2"
+```
+
+The timestamps are UTC and `computed_at_utc` records the gold result's
+freshness. Supported `duration_hours` values are `1`, `2`, `3`, `4`, `6`, and
+`8`; a missing result returns `404` rather than a fabricated default.
+For a REST sensor, keep the token in Home Assistant's `secrets.yaml`:
+
+```yaml
+energy_api_token: Bearer replace-with-serving-api-token
+```
+
+```yaml
+rest:
+  - resource: "http://energy-pipeline-host:8000/v1/energy-windows/PL/2026-05-04?duration_hours=2"
+    scan_interval: 3600
+    headers:
+      Authorization: !secret energy_api_token
+    sensor:
+      - name: Cheapest two-hour window price
+        value_template: "{{ value_json.average_price_eur_per_mwh }}"
+        unit_of_measurement: "EUR/MWh"
+        json_attributes:
+          - window_start_utc
+          - window_end_utc
+          - computed_at_utc
+```
+
 ## Running dbt directly
 
 Useful for iterating on the gold models without going through Dagster. The
@@ -210,6 +251,10 @@ dbt docs generate && dbt docs serve --port 8080  # column-level lineage in the b
 │   ├── dagster/
 │   ├── superset/
 │   └── postgres/
+├── services/
+│   └── home-assistant-api/     # standalone TypeScript/Express consumer API
+│       ├── src/                # Express app, Iceberg reader, config
+│       └── test/               # HTTP contract tests
 ├── dagster_home/               # Dagster instance config (mounted into containers)
 │   ├── dagster.yaml
 │   └── workspace.yaml

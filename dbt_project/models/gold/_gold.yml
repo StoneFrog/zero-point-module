@@ -38,6 +38,8 @@ models:
       bidding_zone, window_hours), for the smart-home load-shifting use case.
       Published to Iceberg (`gold.prices_cheapest_windows`) by the
       `gold_cheapest_windows` Dagster asset in assets/gold_dbt.py.
+      The composite key is enforced by the
+      `assert_gold_windows_are_unique` dbt singular test.
     columns:
       - name: delivery_date
         tests: [not_null]

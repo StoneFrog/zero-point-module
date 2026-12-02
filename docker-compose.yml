@@ -256,6 +256,26 @@ services:
     volumes:
       - ./docker/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
 
+  api:
+    build:
+      context: .
+      dockerfile: services/home-assistant-api/Dockerfile
+    image: energy-pipeline/home-assistant-api:dev
+    restart: unless-stopped
+    depends_on:
+      iceberg-catalog:
+        condition: service_healthy
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      LAKE_BUCKET: ${LAKE_BUCKET}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_REGION: ${S3_REGION}
+      ICEBERG_CATALOG_URI: ${ICEBERG_CATALOG_URI}
+      HOME_ASSISTANT_API_TOKEN: ${HOME_ASSISTANT_API_TOKEN}
+
 volumes:
   postgres_data:
   minio_data:
