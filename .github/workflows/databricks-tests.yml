@@ -1,0 +1,32 @@
+name: Databricks tests
+
+on:
+  push:
+    paths:
+      - 'databricks/**'
+      - '.github/workflows/databricks-tests.yml'
+  pull_request:
+    paths:
+      - 'databricks/**'
+      - '.github/workflows/databricks-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  databricks-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run Databricks unit tests
+        working-directory: databricks
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s test -v
