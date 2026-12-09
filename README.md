@@ -191,6 +191,31 @@ uv sync
 uv run pytest
 ```
 
+## Databricks Silver
+
+Create a triggered, serverless Lakeflow ETL pipeline from the Databricks Git
+folder. Set the pipeline root to the repository root and add only
+`databricks/pipelines/silver.py` as a source file. Create `energy.silver` if
+needed and set the pipeline defaults to catalog `energy` and schema `silver`. To use a
+different catalog, set both the pipeline default catalog and the `energy.catalog`
+configuration key. Run Bronze once so the input table and `operations` schema
+exist. This pipeline requires a channel with Lakeflow `REPLACE USING` flow
+support (Databricks Runtime 18.2 or newer). Use a dry run to validate the
+workspace configuration before the first update.
+
+- `energy.silver.day_ahead_prices` stores one row per published price interval
+  for the latest valid response per zone EIC and Brussels delivery date. It
+  preserves resolution, currency, and unit, and orders responses by Bronze
+  ingestion time and response ID. It prefers auction sequence `1`, then the
+  unnumbered series when present. Responses containing only secondary auction
+  sequences are rejected.
+- `energy.operations.quality_log` records validation outcomes per Bronze
+  response. Use the Silver query in `databricks/sql/recovery_queries.sql` to
+  identify rejected zone-days and run Bronze in `refresh` mode for those scopes.
+- Normal pipeline updates process newly appended Bronze responses. Use a full
+  refresh of the whole Silver pipeline to revalidate retained Bronze history
+  after parser rule changes.
+
 ## Home Assistant API
 
 The standalone TypeScript/Express Phase 5 API exposes gold's cheapest-window

@@ -18,11 +18,13 @@ short, wrongly-spaced day, so A03 blocks are expanded here.
 """
 
 import re
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree as ET
 
-NS = {"ns": "urn:iec62325.351:tc57wg16:451-3:publicationdocument:7:3"}
+PUBLICATION_NAMESPACE = "urn:iec62325.351:tc57wg16:451-3:publicationdocument"
+NS = {"ns": f"{PUBLICATION_NAMESPACE}:7:3"}
 
 # "Variable sized block": a Point covers every interval up to the next Point's
 # position. Any other curve type (A01 "sequential fixed size block" being the
@@ -192,6 +194,26 @@ def _drop_duplicate_blocks(blocks: list[_Block]) -> list[_Block]:
     return kept
 
 
+def _position_ranges(
+    positions: Sequence[int], curve_type: str, interval_count: int | None
+) -> Iterator[range]:
+    for index, position in enumerate(positions):
+        if curve_type == CURVE_VARIABLE_SIZED_BLOCK:
+            if index + 1 < len(positions):
+                # Holds until the next published position.
+                next_position = positions[index + 1]
+            elif interval_count is not None:
+                # Last Point runs to the end of the declared time interval.
+                next_position = interval_count + 1
+            else:
+                next_position = position + 1
+        else:
+            next_position = position + 1
+
+        # Never let a malformed or out-of-order position swallow a Point.
+        yield range(position, max(next_position, position + 1))
+
+
 def _expand(block: _Block) -> list[PricePoint]:
     """Turn one block's Points into one PricePoint per interval it covers."""
     intervals_in_block: int | None = None
@@ -200,25 +222,13 @@ def _expand(block: _Block) -> list[PricePoint]:
         intervals_in_block = int(span_minutes // block.resolution_minutes)
 
     ordered = sorted(block.points)
+    ranges = _position_ranges(
+        [position for position, _ in ordered], block.curve_type, intervals_in_block
+    )
     out: list[PricePoint] = []
 
-    for index, (position, price) in enumerate(ordered):
-        if block.curve_type == CURVE_VARIABLE_SIZED_BLOCK:
-            if index + 1 < len(ordered):
-                # Holds until the next published position.
-                next_position = ordered[index + 1][0]
-            elif intervals_in_block is not None:
-                # Last Point runs to the end of the declared time interval.
-                next_position = intervals_in_block + 1
-            else:
-                next_position = position + 1
-        else:
-            next_position = position + 1
-
-        # Never let a malformed or out-of-order position swallow a Point.
-        next_position = max(next_position, position + 1)
-
-        for covered in range(position, next_position):
+    for (_, price), covered_positions in zip(ordered, ranges, strict=True):
+        for covered in covered_positions:
             out.append(
                 PricePoint(
                     ts_utc=block.start

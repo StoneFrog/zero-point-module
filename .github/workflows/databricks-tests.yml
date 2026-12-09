@@ -4,10 +4,16 @@ on:
   push:
     paths:
       - 'databricks/**'
+      - 'src/energy_pipeline/entsoe/parser.py'
+      - 'src/energy_pipeline/entsoe/response.py'
+      - 'tests/fixtures/*.xml'
       - '.github/workflows/databricks-tests.yml'
   pull_request:
     paths:
       - 'databricks/**'
+      - 'src/energy_pipeline/entsoe/parser.py'
+      - 'src/energy_pipeline/entsoe/response.py'
+      - 'tests/fixtures/*.xml'
       - '.github/workflows/databricks-tests.yml'
 
 permissions:
@@ -26,7 +32,6 @@ jobs:
           python-version: '3.12'
 
       - name: Run Databricks unit tests
-        working-directory: databricks
         env:
-          PYTHONPATH: src
-        run: python -m unittest discover -s test -v
+          PYTHONPATH: databricks/src
+        run: python -m unittest discover -s databricks/test -v
