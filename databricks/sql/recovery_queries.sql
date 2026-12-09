@@ -45,3 +45,21 @@ LEFT ANTI JOIN energy.bronze.entsoe_day_ahead b
     AND b.zone_eic = e.zone_eic AND b.document_type = 'A44'
     AND b.market_agreement_type = 'A01' AND b.request_timezone = 'Europe/Brussels'
 ORDER BY e.delivery_date, e.zone_code;
+
+-- Silver rejections that are still the latest Bronze response for their zone-day.
+-- Refetch these with mode=refresh. Bronze missing mode skips stored payloads.
+WITH latest_response AS (
+    SELECT response_id, ROW_NUMBER() OVER (
+        PARTITION BY zone_eic, delivery_date
+        ORDER BY ingested_at DESC, response_id DESC
+    ) AS response_rank
+    FROM energy.bronze.entsoe_day_ahead
+    WHERE document_type = 'A44' AND market_agreement_type = 'A01'
+      AND request_timezone = 'Europe/Brussels'
+)
+SELECT q.delivery_date, q.zone_code, q.zone_eic, q.response_id, q.source_ingested_at,
+       q.validated_at, q.validation_error
+FROM latest_response r
+JOIN energy.operations.quality_log q ON q.response_id = r.response_id
+WHERE r.response_rank = 1 AND q.outcome = 'invalid'
+ORDER BY q.delivery_date, q.zone_code;
